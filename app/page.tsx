@@ -95,10 +95,7 @@ export default function Home() {
             </p>
           </div>
 
-          <section
-            aria-label="Upload your feedback"
-            className="bg-white px-8 py-10 sm:px-10"
-          >
+          <section aria-label="Upload your feedback">
             <p className="font-mono text-sm uppercase tracking-[0.2em] text-stone-950/50">Upload</p>
 
             <button
