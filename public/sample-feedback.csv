@@ -1,0 +1,9 @@
+id,text,date,rating,source,user_type
+m1,"Tried to pay on my phone. The button just spins.",2026-11-02,1,app store,shopper
+m2,"Checkout works on my laptop. On my phone it never confirms the card.",2026-11-03,2,support,shopper
+m3,I got charged twice for the same order.,2026-11-04,1,support,shopper
+m4,Where is my refund? It has been nine days.,2026-11-05,2,app store,shopper
+m5,"The app says payment failed, but my bank shows the charge.",2026-11-06,1,support,shopper
+m6,The refund page has said pending for a week.,2026-11-08,2,app store,shopper
+m7,"The new receipt email is clear. I liked it.",2026-11-09,5,app store,shopper
+m8,Mobile checkout crashed after I entered the zip code.,2026-11-10,1,support,shopper
