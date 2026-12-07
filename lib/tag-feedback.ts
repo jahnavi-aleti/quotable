@@ -9,14 +9,17 @@ import {
 import { selectBoard } from "@/lib/board";
 import type { BoardFilters } from "@/lib/board";
 import { groupThemes, trendFor, type ThemeGroup } from "@/lib/group-themes";
-import { tagPrompt } from "@/lib/tag-prompt";
+import { normalizeTag } from "@/lib/tag-normalize";
+import { praiseTheme, tagPrompt } from "@/lib/tag-prompt";
+import { buildTrends, type TrendRow } from "@/lib/trending";
+import { STORY_MODEL, TAG_MODEL } from "@/lib/models";
 
 const TAGS_TABLE = "fb_tags";
 const THEMES_TABLE = "fb_themes";
 const BATCH_SIZE = 8;
+const PARALLEL_BATCHES = 3;
 const MAX_PER_RUN = 40;
-const MODEL =
-  process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b";
+let activeTagModel = TAG_MODEL;
 const MISSING_KEY =
   "Add NVIDIA_API_KEY to feedback-board/.env.local. Get a free key at build.nvidia.com/settings, then restart the site.";
 
@@ -114,7 +117,7 @@ async function callModel(reviews: ReviewRow[]) {
             Accept: "application/json",
           },
           body: JSON.stringify({
-            model: MODEL,
+            model: activeTagModel,
             temperature: 0,
             max_tokens: 2500,
             chat_template_kwargs: { enable_thinking: false },
@@ -137,14 +140,29 @@ async function callModel(reviews: ReviewRow[]) {
           }),
         },
       );
-      const body = (await response.json()) as {
+      let body: {
         error?: { message?: string };
         usage?: { prompt_tokens?: number; completion_tokens?: number };
         choices?: { message?: { content?: unknown } }[];
-      };
+      } = {};
+      try {
+        const raw = await response.text();
+        body = raw ? (JSON.parse(raw) as typeof body) : {};
+      } catch {
+        lastError = "Model returned an empty response.";
+        await sleep(attempt * 1000);
+        continue;
+      }
       if (!response.ok) {
         lastError = body.error?.message || `Model request failed (${response.status}).`;
         if (response.status === 401 || response.status === 403) break;
+        if (
+          activeTagModel !== STORY_MODEL &&
+          (response.status === 404 || /not found|unknown model|does not exist/i.test(lastError))
+        ) {
+          activeTagModel = STORY_MODEL;
+          continue;
+        }
         if (response.status === 400 && useSchema) {
           useSchema = false;
           continue;
@@ -218,6 +236,13 @@ export async function listThemeGroups(filters: BoardFilters): Promise<
       ok: true;
       issues: ThemeGroup[];
       working: ThemeGroup[];
+      trends: {
+        problems: TrendRow[];
+        strengths: TrendRow[];
+        fallingStrengths: TrendRow[];
+        currentLabel: string;
+        previousLabel: string;
+      };
       sentiment: { negative: number; neutral: number; positive: number };
       messageCount: number;
       range: { start: string; end: string };
@@ -278,10 +303,34 @@ export async function listThemeGroups(filters: BoardFilters): Promise<
       );
     }
   }
+  const seenTrend = new Set<string>();
+  const trendRows = tags.flatMap((tag) => {
+    const message = messages.find((item) => item.id === tag.id);
+    if (!message?.date) return [];
+    if (filters.source && message.source !== filters.source) return [];
+    if (filters.userType === "unset" && message.userType) return [];
+    if (filters.userType && filters.userType !== "unset" && message.userType !== filters.userType) {
+      return [];
+    }
+    const key = `${tag.id}\n${tag.theme}`;
+    if (seenTrend.has(key)) return [];
+    seenTrend.add(key);
+    return [{ theme: tag.theme, sentiment: tag.sentiment, date: message.date }];
+  });
+  const trends = buildTrends(
+    trendRows,
+    selected.windows.selected.end,
+    selected.windows.compareHalves
+      ? { current: selected.windows.trendCurrent, previous: selected.windows.trendPrevious }
+      : undefined,
+  );
+  const hideCatchAll = (group: ThemeGroup) => group.theme !== "positive feedback";
 
   return {
     ok: true,
-    ...grouped,
+    issues: grouped.issues.filter(hideCatchAll),
+    working: grouped.working.filter(hideCatchAll),
+    trends,
     sentiment: selected.sentiment,
     messageCount: selected.messageCount,
     range: selected.windows.selected,
@@ -349,16 +398,16 @@ export async function listStoredTags(): Promise<
   };
 }
 
-async function reviewsNeedingTags(): Promise<
-  | { ok: true; rows: ReviewRow[]; remainingAfterCap: number }
+async function pendingReviews(): Promise<
+  | { ok: true; rows: ReviewRow[] }
   | { ok: false; error: string }
 > {
   const supabase = getServiceClient();
   if (!supabase) return { ok: false, error: "Supabase is not configured." };
 
   const [feedback, verified] = await Promise.all([
-    supabase.from("fb_feedback").select("id,text"),
-    supabase.from(TAGS_TABLE).select("feedback_id").eq("quote_verified", true),
+    supabase.from("fb_feedback").select("id,text").limit(1000),
+    supabase.from(TAGS_TABLE).select("feedback_id").eq("quote_verified", true).limit(1000),
   ]);
   if (feedback.error) return { ok: false, error: feedback.error.message };
   if (verified.error) return { ok: false, error: verified.error.message };
@@ -367,11 +416,84 @@ async function reviewsNeedingTags(): Promise<
     ((verified.data ?? []) as { feedback_id: string }[]).map((row) => row.feedback_id),
   );
   const pending = ((feedback.data ?? []) as ReviewRow[]).filter((row) => !done.has(row.id));
+  return { ok: true, rows: pending };
+}
+
+async function reviewsNeedingTags(): Promise<
+  | { ok: true; rows: ReviewRow[]; remainingAfterCap: number }
+  | { ok: false; error: string }
+> {
+  const pending = await pendingReviews();
+  if (!pending.ok) return pending;
   return {
     ok: true,
-    rows: pending.slice(0, MAX_PER_RUN),
-    remainingAfterCap: Math.max(0, pending.length - MAX_PER_RUN),
+    rows: pending.rows.slice(0, MAX_PER_RUN),
+    remainingAfterCap: Math.max(0, pending.rows.length - MAX_PER_RUN),
   };
+}
+
+async function tagOneBatch(batch: ReviewRow[]): Promise<{ error: string | null; tagged: number }> {
+  const messages = new Map(batch.map((row) => [row.id, row.text]));
+  try {
+    const model = await callModel(batch);
+    const parsed = parseTagPayload(model.payload, messages);
+    for (const tag of parsed.tags) {
+      const fixed = normalizeTag({
+        theme: tag.theme,
+        sentiment: tag.sentiment,
+        text: messages.get(tag.id) ?? "",
+      });
+      tag.theme = fixed.theme;
+      tag.sentiment = fixed.sentiment;
+    }
+    const writeError = await saveTags(parsed.tags);
+    if (writeError) return { error: writeError, tagged: 0 };
+    console.info(
+      JSON.stringify({
+        event: "tag_batch",
+        model: activeTagModel,
+        reviews: batch.length,
+        promptTokens: model.promptTokens,
+        completionTokens: model.completionTokens,
+        estimatedUsd: 0,
+      }),
+    );
+    return { error: null, tagged: parsed.tags.length };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Tagging failed.", tagged: 0 };
+  }
+}
+
+export async function tagOutstanding(onWave?: () => Promise<void>): Promise<{ error: string | null; tagged: number }> {
+  let tagged = 0;
+  let lastError: string | null = null;
+  const retryable = /429|rate|timeout|empty response|fetch failed|network|model request failed|model returned/i;
+
+  for (let pass = 0; pass < 3; pass += 1) {
+    const pending = await pendingReviews();
+    if (!pending.ok) return { error: pending.error, tagged };
+    if (pending.rows.length === 0) return { error: null, tagged };
+
+    lastError = null;
+    for (let index = 0; index < pending.rows.length; index += BATCH_SIZE * PARALLEL_BATCHES) {
+      const wave = pending.rows.slice(index, index + BATCH_SIZE * PARALLEL_BATCHES);
+      const batches: ReviewRow[][] = [];
+      for (let start = 0; start < wave.length; start += BATCH_SIZE) {
+        batches.push(wave.slice(start, start + BATCH_SIZE));
+      }
+      const results = await Promise.all(batches.map((batch) => tagOneBatch(batch)));
+      for (const result of results) {
+        tagged += result.tagged;
+        if (result.error) lastError = result.error;
+      }
+      if (onWave) await onWave();
+    }
+
+    if (!lastError) return { error: null, tagged };
+    if (!retryable.test(lastError)) return { error: lastError, tagged };
+  }
+
+  return { error: lastError, tagged };
 }
 
 async function tagReviews(
@@ -407,6 +529,15 @@ async function tagReviews(
       promptTokens += model.promptTokens;
       completionTokens += model.completionTokens;
       const parsed = parseTagPayload(model.payload, messages);
+      for (const tag of parsed.tags) {
+        const fixed = normalizeTag({
+          theme: tag.theme,
+          sentiment: tag.sentiment,
+          text: messages.get(tag.id) ?? "",
+        });
+        tag.theme = fixed.theme;
+        tag.sentiment = fixed.sentiment;
+      }
       rejected.push(...parsed.rejected);
       const writeError = await saveTags(parsed.tags);
       if (writeError) return { ...empty, error: writeError, rejected };
@@ -414,7 +545,7 @@ async function tagReviews(
       console.info(
         JSON.stringify({
           event: "tag_batch",
-          model: MODEL,
+          model: activeTagModel,
           reviews: batch.length,
           promptTokens: model.promptTokens,
           completionTokens: model.completionTokens,
@@ -492,6 +623,135 @@ export async function retagUnclearFeedback(): Promise<TagRunResult> {
     };
   }
   return tagReviews({ rows: pending.rows.slice(0, MAX_PER_RUN), remainingAfterCap: 0 });
+}
+
+export async function splitStoredPraise(): Promise<{ moved: number; left: number }> {
+  const supabase = getServiceClient();
+  if (!supabase) return { moved: 0, left: 0 };
+
+  const tagged = await supabase
+    .from(TAGS_TABLE)
+    .select("feedback_id")
+    .eq("theme", "positive feedback")
+    .eq("quote_verified", true)
+    .limit(1000);
+  if (tagged.error || !tagged.data?.length) return { moved: 0, left: 0 };
+
+  const ids = tagged.data.map((row) => row.feedback_id as string);
+  const feedback = await supabase.from("fb_feedback").select("id,text").in("id", ids);
+  if (feedback.error || !feedback.data) return { moved: 0, left: ids.length };
+
+  const names = new Set<string>();
+  let moved = 0;
+  for (const row of feedback.data as { id: string; text: string }[]) {
+    const named = praiseTheme(row.text);
+    if (!named) continue;
+    names.add(named);
+    const updated = await supabase
+      .from(TAGS_TABLE)
+      .update({ theme: named, sentiment: "positive", severity: "low" })
+      .eq("feedback_id", row.id)
+      .eq("theme", "positive feedback");
+    if (!updated.error) moved += 1;
+  }
+
+  if (names.size > 0) {
+    await supabase.from(THEMES_TABLE).upsert(
+      [...names].map((name) => ({ name })),
+      { onConflict: "name", ignoreDuplicates: true },
+    );
+  }
+  return { moved, left: ids.length - moved };
+}
+
+export async function retagAllFeedback(): Promise<TagRunResult> {
+  const empty: TagRunResult = {
+    error: null,
+    tagged: 0,
+    verified: 0,
+    unverified: 0,
+    rejected: [],
+    promptTokens: 0,
+    completionTokens: 0,
+    estimatedUsd: 0,
+    remaining: 0,
+  };
+  const supabase = getServiceClient();
+  if (!supabase) return { ...empty, error: "Supabase is not configured." };
+  const feedback = await supabase.from("fb_feedback").select("id,text").limit(1000);
+  if (feedback.error) return { ...empty, error: feedback.error.message };
+  return tagReviews({
+    rows: (feedback.data ?? []) as ReviewRow[],
+    remainingAfterCap: 0,
+  });
+}
+
+export async function repairStoredTags(): Promise<{ repaired: number }> {
+  const supabase = getServiceClient();
+  if (!supabase) return { repaired: 0 };
+
+  const [tagged, feedback] = await Promise.all([
+    supabase.from(TAGS_TABLE).select("feedback_id,theme,sentiment").limit(1000),
+    supabase.from("fb_feedback").select("id,text").limit(1000),
+  ]);
+  if (tagged.error || feedback.error) return { repaired: 0 };
+
+  const text = new Map(
+    ((feedback.data ?? []) as { id: string; text: string }[]).map((row) => [row.id, row.text]),
+  );
+  let repaired = 0;
+  const names = new Set<string>();
+
+  for (const tag of (tagged.data ?? []) as { feedback_id: string; theme: string; sentiment: string }[]) {
+    const fixed = normalizeTag({
+      theme: tag.theme,
+      sentiment: tag.sentiment,
+      text: text.get(tag.feedback_id) ?? "",
+    });
+    if (fixed.theme === tag.theme && fixed.sentiment === tag.sentiment) continue;
+    names.add(fixed.theme);
+
+    if (fixed.theme === tag.theme) {
+      const updated = await supabase
+        .from(TAGS_TABLE)
+        .update({ sentiment: fixed.sentiment })
+        .eq("feedback_id", tag.feedback_id)
+        .eq("theme", tag.theme);
+      if (!updated.error) repaired += 1;
+      continue;
+    }
+
+    const existing = await supabase
+      .from(TAGS_TABLE)
+      .select("feedback_id")
+      .eq("feedback_id", tag.feedback_id)
+      .eq("theme", fixed.theme)
+      .maybeSingle();
+    if (existing.data) {
+      const removed = await supabase
+        .from(TAGS_TABLE)
+        .delete()
+        .eq("feedback_id", tag.feedback_id)
+        .eq("theme", tag.theme);
+      if (!removed.error) repaired += 1;
+      continue;
+    }
+
+    const updated = await supabase
+      .from(TAGS_TABLE)
+      .update({ theme: fixed.theme, sentiment: fixed.sentiment })
+      .eq("feedback_id", tag.feedback_id)
+      .eq("theme", tag.theme);
+    if (!updated.error) repaired += 1;
+  }
+
+  if (names.size > 0) {
+    await supabase.from(THEMES_TABLE).upsert(
+      [...names].map((name) => ({ name })),
+      { onConflict: "name", ignoreDuplicates: true },
+    );
+  }
+  return { repaired };
 }
 
 export async function tagStoredFeedback(): Promise<TagRunResult> {

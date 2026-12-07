@@ -46,7 +46,20 @@ create table if not exists public.fb_stories (
 
 alter table public.fb_stories enable row level security;
 
+create table if not exists public.fb_jobs (
+  id text primary key,
+  status text not null,
+  step text not null,
+  processed int not null default 0,
+  total int not null default 0,
+  snapshot jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+alter table public.fb_jobs enable row level security;
+
 grant all on table public.fb_feedback to service_role;
 grant all on table public.fb_tags to service_role;
 grant all on table public.fb_themes to service_role;
 grant all on table public.fb_stories to service_role;
+grant all on table public.fb_jobs to service_role;

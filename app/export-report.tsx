@@ -10,16 +10,34 @@ type ReportRow = {
   quotes: string;
 };
 
+type TrendReport = {
+  theme: string;
+  thisWeek: number;
+  lastWeek: number;
+  changeLabel: string;
+  sentiment: string;
+};
+
 export function ExportReport({
   rangeLabel,
   messageCount,
   sentiment,
+  problems,
+  strengths,
+  fallingStrengths,
+  currentLabel,
+  previousLabel,
   issues,
   working,
 }: {
   rangeLabel: string;
   messageCount: number;
   sentiment: { negative: number; neutral: number; positive: number };
+  problems: TrendReport[];
+  strengths: TrendReport[];
+  fallingStrengths: TrendReport[];
+  currentLabel: string;
+  previousLabel: string;
   issues: ReportRow[];
   working: ReportRow[];
 }) {
@@ -32,6 +50,14 @@ export function ExportReport({
             `${row.rank} | ${row.theme} | ${row.messages} | ${row.users} | ${row.severity} | ${row.trend} | ${row.quotes}`,
         ),
       ].join("\n");
+    const trendTable = (rows: TrendReport[]) =>
+      [
+        `Theme | ${currentLabel} | ${previousLabel} | Change | Sentiment`,
+        ...rows.map(
+          (row) =>
+            `${row.theme} | ${row.thisWeek} | ${row.lastWeek} | ${row.changeLabel} | ${row.sentiment}`,
+        ),
+      ].join("\n");
     const markdown = [
       "# Feedback",
       rangeLabel,
@@ -40,6 +66,15 @@ export function ExportReport({
       `Negative: ${sentiment.negative}`,
       `Neutral: ${sentiment.neutral}`,
       `Positive: ${sentiment.positive}`,
+      "",
+      "## Rising problems",
+      problems.length > 0 ? trendTable(problems) : "No rising problems this week.",
+      "",
+      "## Rising strengths",
+      strengths.length > 0 ? trendTable(strengths) : "No rising strengths this week.",
+      "",
+      "## Falling strengths",
+      fallingStrengths.length > 0 ? trendTable(fallingStrengths) : "No strengths are falling this week.",
       "",
       "## Top issues",
       table(issues),

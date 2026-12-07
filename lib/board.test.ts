@@ -10,6 +10,14 @@ test("an empty date filter is the seven days ending on the newest message", () =
   assert.equal(windows.isThisWeek, true);
 });
 
+test("the full file compares its two halves, not the last seven days", () => {
+  const windows = boardWindows("2023-09-30", "2023-07-01", "all", "", "");
+  assert.equal(windows.compareHalves, true);
+  assert.equal(windows.trendCurrent.end, "2023-09-30");
+  assert.notEqual(windows.trendCurrent.start, "2023-09-24");
+  assert.ok(windows.trendPrevious.end < windows.trendCurrent.start);
+});
+
 test("a chosen date range keeps only those days", () => {
   const selected = selectBoard(
     [

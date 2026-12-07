@@ -6,7 +6,7 @@
     "dev": "next dev --port 3210",
     "build": "next build",
     "start": "next start --port 3210",
-    "test": "node --test --experimental-strip-types lib/parse-feedback-csv.test.ts lib/tag-result.test.ts lib/group-themes.test.ts lib/theme-detail.test.ts lib/board.test.ts"
+    "test": "node --test --experimental-strip-types lib/parse-feedback-csv.test.ts lib/tag-result.test.ts lib/group-themes.test.ts lib/theme-detail.test.ts lib/board.test.ts lib/tag-eval.test.ts lib/trending.test.ts lib/job-progress.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.108.2",

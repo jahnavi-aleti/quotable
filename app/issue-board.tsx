@@ -4,6 +4,7 @@ import { BoardFilters } from "@/app/board-filters";
 import { ExportReport } from "@/app/export-report";
 import type { ThemeGroup, ThemeTrend } from "@/lib/group-themes";
 import { formatMessageDate, issuePath } from "@/lib/theme-detail";
+import type { TrendRow } from "@/lib/trending";
 
 const display = Instrument_Serif({ weight: "400", subsets: ["latin"] });
 
@@ -61,6 +62,11 @@ function IssueTable({
                 <Link href={issuePath(group.theme)} className="font-semibold text-stone-950">
                   {group.theme}
                 </Link>
+                {group.reviews < 3 ? (
+                  <span className="ml-2 font-mono text-xs uppercase tracking-[0.14em] text-stone-950/45">
+                    Low evidence
+                  </span>
+                ) : null}
               </td>
               <td className="py-3 tabular-nums">{group.reviews}</td>
               <td className="py-3 tabular-nums">{group.users}</td>
@@ -102,6 +108,7 @@ export function IssueBoard({
   sentiment,
   issues,
   working,
+  trends,
   date,
   source,
   userType,
@@ -115,6 +122,13 @@ export function IssueBoard({
   sentiment: { negative: number; neutral: number; positive: number };
   issues: ThemeGroup[];
   working: ThemeGroup[];
+  trends: {
+    problems: TrendRow[];
+    strengths: TrendRow[];
+    fallingStrengths: TrendRow[];
+    currentLabel: string;
+    previousLabel: string;
+  };
   date: string;
   source: string;
   userType: string;
@@ -135,6 +149,11 @@ export function IssueBoard({
           rangeLabel={rangeLabel}
           messageCount={messageCount}
           sentiment={sentiment}
+          problems={trends.problems}
+          strengths={trends.strengths}
+          fallingStrengths={trends.fallingStrengths}
+          currentLabel={trends.currentLabel}
+          previousLabel={trends.previousLabel}
           issues={reportRows(issues, true)}
           working={reportRows(working, false)}
         />
@@ -153,22 +172,57 @@ export function IssueBoard({
         </div>
       </section>
 
+      <div className="mt-8">
+        <BoardFilters
+          date={date}
+          source={source}
+          userType={userType}
+          sources={sources}
+          userTypes={userTypes}
+          unsetUserType={unsetUserType}
+        />
+      </div>
+
       <section className="mt-8">
+        <h2 className={`${display.className} text-6xl tracking-tight`}>What’s trending</h2>
+        <p className="mt-2 text-lg text-stone-950/60">
+          {trends.currentLabel === "This week"
+            ? "Rising themes need at least 3 messages this week. A strength that is falling needs at least 3 from last week."
+            : "On the full file, the later half is compared with the earlier half. A rising theme needs at least 3 messages in the later half."}
+        </p>
+        <div className="mt-6 grid gap-10 lg:grid-cols-2">
+            <TrendSection
+              title="Rising problems"
+              rows={trends.problems}
+              empty="No rising problems this week."
+              currentLabel={trends.currentLabel}
+              previousLabel={trends.previousLabel}
+            />
+            <div className="grid gap-10">
+            <TrendSection
+              title="Rising strengths"
+              rows={trends.strengths}
+              empty="No rising strengths this week."
+              currentLabel={trends.currentLabel}
+              previousLabel={trends.previousLabel}
+            />
+            <TrendSection
+              title="Falling strengths"
+              rows={trends.fallingStrengths}
+              empty="No strengths are falling this week."
+              currentLabel={trends.currentLabel}
+              previousLabel={trends.previousLabel}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-10">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 className={`${display.className} text-6xl tracking-tight`}>Top issues</h2>
           <p className="font-mono text-sm uppercase tracking-[0.2em] text-stone-950/45">{themeCount}</p>
         </div>
         <p className="mt-2 text-lg text-stone-950/60">Ranked by number of messages.</p>
-        <div className="mt-4">
-          <BoardFilters
-            date={date}
-            source={source}
-            userType={userType}
-            sources={sources}
-            userTypes={userTypes}
-            unsetUserType={unsetUserType}
-          />
-        </div>
         <div className="mt-4">
           {issues.length > 0 ? (
             <IssueTable rows={issues} numbered />
@@ -188,6 +242,89 @@ export function IssueBoard({
           )}
         </div>
       </section>
+    </div>
+  );
+}
+
+function sentimentTone(sentiment: string) {
+  if (sentiment === "Negative" || sentiment === "Mostly negative") return "bg-[#f6ebe4] text-[#9a6a50]";
+  if (sentiment === "Positive" || sentiment === "Mostly positive") return "bg-[#e7f3e4] text-[#4d7a46]";
+  return "bg-[#f1f1f1] text-[#6d6d6d]";
+}
+
+function Sparkline({ values }: { values: number[] }) {
+  const width = 72;
+  const height = 28;
+  const max = Math.max(...values, 1);
+  const step = values.length > 1 ? width / (values.length - 1) : width;
+  const points = values
+    .map((value, index) => `${index * step},${height - (value / max) * (height - 4) - 2}`)
+    .join(" ");
+  return (
+    <svg width={width} height={height} aria-hidden="true" className="text-stone-950/70">
+      <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={points} />
+    </svg>
+  );
+}
+
+function TrendSection({
+  title,
+  rows,
+  empty,
+  currentLabel,
+  previousLabel,
+}: {
+  title: string;
+  rows: TrendRow[];
+  empty: string;
+  currentLabel: string;
+  previousLabel: string;
+}) {
+  return (
+    <div>
+      <h3 className="font-mono text-sm uppercase tracking-[0.16em] text-stone-950/45">{title}</h3>
+      {rows.length === 0 ? (
+        <p className="mt-3 text-base text-stone-600">{empty}</p>
+      ) : (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-left text-lg">
+            <thead className="font-mono text-sm uppercase tracking-[0.16em] text-stone-950/45">
+              <tr>
+                <th className="py-2 font-medium">Theme</th>
+                <th className="py-2 font-medium">{currentLabel}</th>
+                <th className="py-2 font-medium">{previousLabel}</th>
+                <th className="py-2 font-medium">Change</th>
+                <th className="py-2 font-medium">Sentiment</th>
+                <th className="py-2 font-medium">
+                  <span className="sr-only">Weekly counts</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.theme} className="border-t border-stone-950/10">
+                  <td className="py-3 pr-3">
+                    <Link href={issuePath(row.theme)} className="font-semibold text-stone-950">
+                      {row.theme}
+                    </Link>
+                  </td>
+                  <td className="py-3 tabular-nums">{row.thisWeek}</td>
+                  <td className="py-3 tabular-nums">{row.lastWeek}</td>
+                  <td className="py-3 tabular-nums">{row.changeLabel}</td>
+                  <td className="py-3">
+                    <span className={`inline-flex rounded-full px-3 py-1 text-base ${sentimentTone(row.sentiment)}`}>
+                      {row.sentiment}
+                    </span>
+                  </td>
+                  <td className="py-3">
+                    <Sparkline values={row.weekly} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

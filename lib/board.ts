@@ -76,17 +76,30 @@ export function boardWindows(
           : { start: weekStart, end: newest };
   const coversAll = selected.start <= oldest && selected.end >= newest;
   const length = daysBetween(selected.start, selected.end) + 1;
+  const span = daysBetween(oldest, newest) + 1;
+  const halves = coversAll && span > 14 ? halfWindows(oldest, newest) : null;
   return {
     selected,
     coversAll,
-    trendCurrent: { start: weekStart, end: newest },
-    trendPrevious: coversAll
+    trendCurrent: halves?.current ?? { start: weekStart, end: newest },
+    trendPrevious: halves?.previous ?? (coversAll
       ? { start: lastStart, end: lastEnd }
       : {
           start: addDays(selected.start, -length),
           end: addDays(selected.start, -1),
-        },
+        }),
+    compareHalves: halves !== null,
     isThisWeek: selected.start === weekStart && selected.end === newest,
+  };
+}
+
+function halfWindows(oldest: string, newest: string) {
+  const span = daysBetween(oldest, newest) + 1;
+  const laterDays = Math.ceil(span / 2);
+  const laterStart = addDays(newest, -(laterDays - 1));
+  return {
+    current: { start: laterStart, end: newest },
+    previous: { start: oldest, end: addDays(laterStart, -1) },
   };
 }
 

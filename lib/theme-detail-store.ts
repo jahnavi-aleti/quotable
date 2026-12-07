@@ -1,6 +1,7 @@
 import "server-only";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { STORY_MODEL } from "@/lib/models";
 import { getServiceClient } from "@/lib/supabase-admin";
 import {
   messageNumbers,
@@ -24,6 +25,13 @@ export type ThemeDetail = {
   messages: ThemeMessage[];
 };
 
+function patternStillFits(pattern: string, quotes: string[]) {
+  const words = pattern.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 2);
+  if (words.length === 0) return false;
+  const blob = quotes.join(" ").toLowerCase();
+  return words.every((word) => blob.includes(word));
+}
+
 function mostCommonSeverity(values: string[]) {
   const counts = new Map<string, number>();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -46,7 +54,7 @@ async function patternForQuotes(theme: string, quotes: string[]) {
       Accept: "application/json",
     },
     body: JSON.stringify({
-      model: process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b",
+      model: STORY_MODEL,
       temperature: 0,
       max_tokens: 80,
       chat_template_kwargs: { enable_thinking: false },
@@ -113,26 +121,26 @@ export async function getThemeDetail(theme: string): Promise<ThemeDetail | null>
 
   if (messages.length === 0) return null;
 
+  const quotes = messages.map((message) => message.quote);
   const stored = themeRow.data?.description ?? "";
-  let pattern = stored && stored !== "none" ? stored : null;
-  if (!pattern) {
-    if (!stored) {
-      try {
-        pattern = await patternForQuotes(
-          theme,
-          messages.map((message) => message.quote),
-        );
-      } catch {
-        pattern = null;
-      }
+  let pattern = stored && stored !== "none" && patternStillFits(stored, quotes) ? stored : null;
+  if (!pattern && !stored) {
+    try {
+      pattern = await patternForQuotes(theme, quotes);
+    } catch {
+      pattern = null;
     }
-    pattern =
-      pattern ??
-      sharedPattern(messages.map((message) => message.quote));
+  }
+  if (!pattern && stored && stored !== "none" && !patternStillFits(stored, quotes)) {
+    pattern = sharedPattern(quotes);
     const nextValue = pattern ?? "none";
     if (stored !== nextValue) {
       await supabase.from("fb_themes").update({ description: nextValue }).eq("name", theme);
     }
+  } else if (!stored) {
+    pattern = pattern ?? sharedPattern(quotes);
+    const nextValue = pattern ?? "none";
+    await supabase.from("fb_themes").update({ description: nextValue }).eq("name", theme);
   }
 
   return {
@@ -165,7 +173,7 @@ async function storyDraftFor(detail: ThemeDetail) {
           Accept: "application/json",
         },
         body: JSON.stringify({
-          model: process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b",
+          model: STORY_MODEL,
           temperature: 0,
           max_tokens: 900,
           chat_template_kwargs: { enable_thinking: false },

@@ -65,6 +65,7 @@ export default async function BoardPage({
               sentiment={groups.sentiment}
               issues={groups.issues}
               working={groups.working}
+              trends={groups.trends}
               date={filters.date}
               source={filters.source}
               userType={filters.userType}
