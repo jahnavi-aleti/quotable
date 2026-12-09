@@ -43,7 +43,7 @@ function IssueTable({
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-lg">
-        <thead className="font-mono text-sm uppercase tracking-[0.16em] text-stone-950/45">
+        <thead className="font-mono text-base uppercase tracking-[0.16em] text-stone-950/45">
           <tr>
             <th className="w-8 py-2 font-medium">#</th>
             <th className="py-2 font-medium">Theme</th>
@@ -63,7 +63,7 @@ function IssueTable({
                   {group.theme}
                 </Link>
                 {group.reviews < 3 ? (
-                  <span className="ml-2 font-mono text-xs uppercase tracking-[0.14em] text-stone-950/45">
+                  <span className="ml-2 font-mono text-sm uppercase tracking-[0.14em] text-stone-950/45">
                     Low evidence
                   </span>
                 ) : null}
@@ -160,7 +160,7 @@ export function IssueBoard({
       </header>
 
       <section className="mt-8 border-t border-stone-950/15 pt-8">
-        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-sm uppercase tracking-[0.2em] text-stone-950/50">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-base uppercase tracking-[0.2em] text-stone-950/50">
           <span>{periodLabel}</span>
           <span>{rangeLabel}</span>
         </div>
@@ -184,7 +184,7 @@ export function IssueBoard({
       </div>
 
       <section className="mt-8">
-        <h2 className={`${display.className} text-6xl tracking-tight`}>What’s trending</h2>
+        <h2 className={`${display.className} text-5xl tracking-tight`}>What’s trending</h2>
         <p className="mt-2 text-lg text-stone-950/60">
           {trends.currentLabel === "This week"
             ? "Rising themes need at least 3 messages this week. A strength that is falling needs at least 3 from last week."
@@ -219,26 +219,26 @@ export function IssueBoard({
 
       <section className="mt-10">
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <h2 className={`${display.className} text-6xl tracking-tight`}>Top issues</h2>
-          <p className="font-mono text-sm uppercase tracking-[0.2em] text-stone-950/45">{themeCount}</p>
+          <h2 className={`${display.className} text-5xl tracking-tight`}>Top issues</h2>
+          <p className="font-mono text-base uppercase tracking-[0.2em] text-stone-950/45">{themeCount}</p>
         </div>
         <p className="mt-2 text-lg text-stone-950/60">Ranked by number of messages.</p>
         <div className="mt-4">
           {issues.length > 0 ? (
             <IssueTable rows={issues} numbered />
           ) : (
-            <p className="text-base text-stone-600">No issues in this window.</p>
+            <p className="text-lg text-stone-600">No issues in this window.</p>
           )}
         </div>
       </section>
 
       <section className="mt-10">
-        <h2 className={`${display.className} text-6xl tracking-tight`}>What’s working</h2>
+        <h2 className={`${display.className} text-5xl tracking-tight`}>What’s working</h2>
         <div className="mt-3">
           {working.length > 0 ? (
             <IssueTable rows={working} numbered={false} />
           ) : (
-            <p className="text-base text-stone-600">No positive themes in this window.</p>
+            <p className="text-lg text-stone-600">No positive themes in this window.</p>
           )}
         </div>
       </section>
@@ -282,13 +282,13 @@ function TrendSection({
 }) {
   return (
     <div>
-      <h3 className="font-mono text-sm uppercase tracking-[0.16em] text-stone-950/45">{title}</h3>
+      <h3 className="font-mono text-base uppercase tracking-[0.16em] text-stone-950/45">{title}</h3>
       {rows.length === 0 ? (
-        <p className="mt-3 text-base text-stone-600">{empty}</p>
+        <p className="mt-3 text-lg text-stone-600">{empty}</p>
       ) : (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-left text-lg">
-            <thead className="font-mono text-sm uppercase tracking-[0.16em] text-stone-950/45">
+            <thead className="font-mono text-base uppercase tracking-[0.16em] text-stone-950/45">
               <tr>
                 <th className="py-2 font-medium">Theme</th>
                 <th className="py-2 font-medium">{currentLabel}</th>
@@ -312,7 +312,7 @@ function TrendSection({
                   <td className="py-3 tabular-nums">{row.lastWeek}</td>
                   <td className="py-3 tabular-nums">{row.changeLabel}</td>
                   <td className="py-3">
-                    <span className={`inline-flex rounded-full px-3 py-1 text-base ${sentimentTone(row.sentiment)}`}>
+                    <span className={`inline-flex rounded-full px-3 py-1 text-lg ${sentimentTone(row.sentiment)}`}>
                       {row.sentiment}
                     </span>
                   </td>
@@ -340,8 +340,8 @@ function Count({
 }) {
   return (
     <div>
-      <p className={`${display.className} text-7xl tracking-tight ${tone}`}>{value}</p>
-      <p className="mt-1 font-mono text-sm uppercase tracking-[0.16em] text-stone-950/50">{label}</p>
+      <p className={`${display.className} text-6xl tracking-tight ${tone}`}>{value}</p>
+      <p className="mt-1 font-mono text-base uppercase tracking-[0.16em] text-stone-950/50">{label}</p>
     </div>
   );
 }

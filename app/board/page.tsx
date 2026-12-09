@@ -52,7 +52,7 @@ export default async function BoardPage({
             </span>
             <span className={`${display.className} text-5xl tracking-tight`}>Quotable</span>
           </a>
-          <span className="font-mono text-sm uppercase tracking-[0.2em] text-stone-950/45">
+          <span className="font-mono text-base uppercase tracking-[0.2em] text-stone-950/45">
             Voice of the customer
           </span>
         </header>
@@ -77,7 +77,7 @@ export default async function BoardPage({
             <p className="text-sm text-amber-950">{groups.error}</p>
           )}
         </div>
-        <footer className="border-t border-stone-950/15 py-4 text-right font-mono text-[9px] uppercase tracking-[0.16em] text-stone-950/40">
+        <footer className="border-t border-stone-950/15 py-4 text-right font-mono text-xs uppercase tracking-[0.16em] text-stone-950/40">
           Less noise. More knowing.
         </footer>
       </div>

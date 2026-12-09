@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 
 const pill =
-  "inline-flex items-center gap-1.5 border border-stone-950/25 bg-white/40 px-4 py-2 text-lg text-stone-950";
-const choice = "bg-transparent text-lg text-stone-950 outline-none";
+  "inline-flex items-center gap-1.5 border border-stone-950/25 bg-white/40 px-4 py-2 text-xl text-stone-950";
+const choice = "bg-transparent text-xl text-stone-950 outline-none";
 
 export function BoardFilters({
   date,
